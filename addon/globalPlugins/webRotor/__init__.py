@@ -8,16 +8,28 @@ import api
 import ui
 import gui
 import browseMode
+from gui import settingsDialogs
+from scriptHandler import script
 from logHandler import log
 
 from . import categories
 from . import conflicts
 from . import strings
 from .rotorDialog import RotorDialog
-from .settingsDialog import RotorSettingsDialog
+from .settingsPanel import WebRotorSettingsPanel
 
 # กันไม่ให้เปิดหน้าต่างโรเตอร์ซ้อนกันหลายบาน
 _activeDialog = None
+
+
+def _isRotorOpen():
+	dlg = _activeDialog
+	if dlg is None:
+		return False
+	try:
+		return bool(dlg) and not dlg._closeHandled
+	except Exception:
+		return False
 
 
 class GlobalPlugin(globalPluginHandler.GlobalPlugin):
@@ -26,26 +38,42 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	def __init__(self, *args, **kwargs):
 		super().__init__(*args, **kwargs)
 		categories.registerConfig()
+		self._applyLanguage()
 
-		# เพิ่มรายการ "ตั้งค่าเว็บโรเตอร์..." ไว้ในเมนู Preferences ของ NVDA เพื่อให้ผู้ใช้หาเจอได้ง่าย
-		self._settingsMenuItem = None
-		try:
-			prefsMenu = gui.mainFrame.sysTrayIcon.preferencesMenu
-			self._prefsMenu = prefsMenu
-			self._settingsMenuItem = prefsMenu.Append(
-				wx.ID_ANY,
-				strings.tr("prefsMenuItem"),
-				strings.tr("prefsMenuItemHelp"),
-			)
-			gui.mainFrame.sysTrayIcon.Bind(wx.EVT_MENU, self.script_openWebRotorSettings, self._settingsMenuItem)
-		except Exception:
-			# ถ้าเพิ่มเมนูไม่สำเร็จด้วยเหตุผลใดก็ตาม ผู้ใช้ยังเรียกหน้าตั้งค่าผ่านปุ่มลัดได้ตามปกติ
-			self._settingsMenuItem = None
+		# หน้าตั้งค่าเป็นหมวดหนึ่งในการตั้งค่าของ NVDA (NVDA > ตั้งค่า > การตั้งค่า > Web Rotor) ตามแนวทางของ NVDA
+		WebRotorSettingsPanel.plugin = self
+		if WebRotorSettingsPanel not in settingsDialogs.NVDASettingsDialog.categoryClasses:
+			settingsDialogs.NVDASettingsDialog.categoryClasses.append(WebRotorSettingsPanel)
 
 		# ตรวจปุ่มลัดที่ชนกับส่วนเสริมอื่น หลังจาก NVDA โหลดส่วนเสริมครบทุกตัวแล้ว
-		# (wx.CallAfter จะทำงานเมื่อ main loop เริ่ม จากนั้นรออีกเล็กน้อยให้ NVDA พูดข้อความเริ่มต้นเสร็จก่อน)
+		# (wx.CallAfter ทำงานเมื่อ main loop เริ่ม จากนั้นรออีกเล็กน้อยให้ NVDA พูดข้อความเริ่มต้นเสร็จก่อน)
 		self._conflictTimer = None
 		wx.CallAfter(self._scheduleConflictCheck)
+
+	def terminate(self, *args, **kwargs):
+		if self._conflictTimer is not None:
+			try:
+				self._conflictTimer.Stop()
+			except Exception:
+				pass
+			self._conflictTimer = None
+		try:
+			settingsDialogs.NVDASettingsDialog.categoryClasses.remove(WebRotorSettingsPanel)
+		except ValueError:
+			pass
+		if WebRotorSettingsPanel.plugin is self:
+			WebRotorSettingsPanel.plugin = None
+		super().terminate(*args, **kwargs)
+
+	@classmethod
+	def _applyLanguage(cls):
+		"""ตั้งคำอธิบายคำสั่ง (แสดงใน Input gestures) และชื่อหมวดตั้งค่า ตามภาษาที่ผู้ใช้เลือกในเว็บโรเตอร์"""
+		cls.script_openWebRotor.__doc__ = strings.tr("docOpenWebRotor")
+		cls.script_openWebRotorSettings.__doc__ = strings.tr("docOpenWebRotorSettings")
+		cls.script_elementsListOrRotor.__doc__ = strings.tr("docElementsListOrRotor")
+		WebRotorSettingsPanel.refreshTitle()
+
+	# --- ปุ่มลัดที่ชนกับส่วนเสริมอื่น ---
 
 	def _scheduleConflictCheck(self):
 		try:
@@ -55,7 +83,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
 	def _checkConflictsAtStartup(self):
 		"""แจ้งผู้ใช้หนึ่งครั้งเมื่อพบส่วนเสริมอื่นใช้ปุ่มลัดเดียวกับเว็บโรเตอร์
-		จะไม่แจ้งซ้ำทุกครั้งที่เปิด NVDA ถ้าชุดปุ่มที่ชนกันยังเหมือนเดิม และไม่แก้อะไรเองโดยผู้ใช้ไม่ได้สั่ง
+		จะไม่แจ้งซ้ำถ้าชุดปุ่มที่ชนกันยังเหมือนเดิม และไม่แก้อะไรเองโดยผู้ใช้ไม่ได้สั่ง (กฎข้อ 9)
 		"""
 		self._conflictTimer = None
 		try:
@@ -79,19 +107,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		except Exception:
 			log.debugWarning("Web Rotor: ตรวจปุ่มลัดที่ชนกันไม่สำเร็จ", exc_info=True)
 
-	def terminate(self, *args, **kwargs):
-		if self._conflictTimer is not None:
-			try:
-				self._conflictTimer.Stop()
-			except Exception:
-				pass
-			self._conflictTimer = None
-		if self._settingsMenuItem is not None:
-			try:
-				self._prefsMenu.Remove(self._settingsMenuItem)
-			except Exception:
-				pass
-		super().terminate(*args, **kwargs)
+	# --- ตัวช่วย ---
 
 	def _getBrowseModeTreeInterceptor(self):
 		focusObj = api.getFocusObject()
@@ -102,17 +118,12 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
 	def _refocusOpenRotor(self):
 		"""ถ้าหน้าต่างโรเตอร์เปิดอยู่แล้ว ให้ย้ายโฟกัสกลับไปที่รายการ (NVDA จะอ่านหมวดและรายการปัจจุบัน)
-		แทนการเปิดซ้อนหรือเงียบไปเฉยๆ เมื่อผู้ใช้กด Control+Windows+U หรือ NVDA+F7 ซ้ำขณะโรเตอร์เปิดอยู่
+		แทนการเปิดซ้อนหรือเงียบไปเฉยๆ เมื่อผู้ใช้กดปุ่มเปิดซ้ำขณะโรเตอร์เปิดอยู่
 		"""
+		if not _isRotorOpen():
+			return False
 		dlg = _activeDialog
-		if dlg is None:
-			return False
-		try:
-			if not dlg or dlg._closeHandled:
-				return False
-		except Exception:
-			return False
-		log.info("WebRotor: โรเตอร์เปิดอยู่แล้ว ย้ายโฟกัสกลับไปที่รายการ")
+		log.debug("Web Rotor: โรเตอร์เปิดอยู่แล้ว ย้ายโฟกัสกลับไปที่รายการ")
 
 		def refocus():
 			try:
@@ -124,17 +135,46 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		wx.CallAfter(refocus)
 		return True
 
+	def _shouldHandleElementsList(self):
+		"""NVDA+F7 เป็นของเว็บโรเตอร์เฉพาะเมื่อผู้ใช้เปิดตัวเลือกนี้ และอยู่ในโหมดเรียกดูของหน้าเว็บ
+		(หรือโรเตอร์เปิดอยู่แล้ว) กรณีอื่นทั้งหมดต้องเป็นพฤติกรรมเดิมของ NVDA (กฎข้อ 4)
+		"""
+		if not categories.getOverrideElementsList():
+			return False
+		if _isRotorOpen():
+			return True
+		treeInterceptor = self._getBrowseModeTreeInterceptor()
+		return treeInterceptor is not None and not treeInterceptor.passThrough
+
+	def getScript(self, gesture):
+		"""คืน None สำหรับ NVDA+F7 เมื่อเว็บโรเตอร์ไม่ควรรับปุ่มนี้
+		NVDA จะหาคำสั่งต่อในลำดับถัดไปเอง เช่น Elements List ของโหมดเรียกดู (รวมถึงในโหมดโฟกัส)
+		หรือของ Microsoft Excel ซึ่งเป็นคำสั่งของ NVDAObject ไม่ใช่ของโหมดเรียกดู
+		(1.8.2 และก่อนหน้ารับ NVDA+F7 ไว้เสมอ ทำให้ NVDA+F7 ใน Excel ไม่ทำงาน)
+		"""
+		func = super().getScript(gesture)
+		if func is not None and getattr(func, "__func__", None) is GlobalPlugin.script_elementsListOrRotor:
+			try:
+				if not self._shouldHandleElementsList():
+					return None
+			except Exception:
+				log.debugWarning("Web Rotor: ตรวจเงื่อนไข NVDA+F7 ไม่สำเร็จ ปล่อยให้ NVDA จัดการ", exc_info=True)
+				return None
+		return func
+
+	# --- คำสั่ง ---
+
+	@script(gesture="kb:control+windows+u")
 	def script_openWebRotor(self, gesture):
 		global _activeDialog
 
-		log.info("WebRotor: ผู้ใช้เรียกเปิดเว็บโรเตอร์ (script_openWebRotor)")
+		log.debug("Web Rotor: ผู้ใช้เรียกเปิดเว็บโรเตอร์")
 		if self._refocusOpenRotor():
 			return
 		treeInterceptor = self._getBrowseModeTreeInterceptor()
 		if treeInterceptor is None:
 			ui.message(strings.tr("notBrowseMode"))
 			return
-
 		if treeInterceptor.passThrough:
 			ui.message(strings.tr("inFocusMode"))
 			return
@@ -168,62 +208,19 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
 		wx.CallAfter(run)
 
-	script_openWebRotor.__doc__ = (
-		"Opens Web Rotor to explore elements of the current web page, such as headings, links, and landmarks"
-	)
-
+	@script(gesture="kb:control+windows+shift+u")
 	def script_openWebRotorSettings(self, gesture):
-		def run():
-			# prePopup/postPopup ต้องเป็นคู่เสมอ แม้สร้างหน้าตั้งค่าไม่สำเร็จ (กฎข้อ 1)
-			gui.mainFrame.prePopup()
-			try:
-				try:
-					dlg = RotorSettingsDialog(gui.mainFrame, plugin=self)
-				except Exception:
-					# ถ้าส่วนตรวจปุ่มลัดที่ชนกันมีปัญหา ให้เปิดหน้าตั้งค่าแบบไม่มีส่วนนั้นแทน ผู้ใช้จะได้ไม่ติด
-					log.error("Web Rotor: สร้างหน้าตั้งค่าไม่สำเร็จ ลองเปิดแบบไม่ตรวจปุ่มลัดที่ชนกัน", exc_info=True)
-					dlg = RotorSettingsDialog(gui.mainFrame)
-				try:
-					dlg.ShowModal()
-				finally:
-					dlg.Destroy()
-			except Exception:
-				log.error("Web Rotor: เปิดหน้าตั้งค่าไม่สำเร็จ", exc_info=True)
-			finally:
-				gui.mainFrame.postPopup()
+		# ใช้กลไกมาตรฐานของ NVDA: เปิดหน้าต่างการตั้งค่า NVDA ที่หมวด Web Rotor
+		# NVDA จัดการ prePopup/postPopup และกรณีหน้าต่างตั้งค่าเปิดอยู่แล้วให้เอง
+		wx.CallAfter(
+			gui.mainFrame.popupSettingsDialog,
+			settingsDialogs.NVDASettingsDialog,
+			WebRotorSettingsPanel,
+		)
 
-		wx.CallAfter(run)
-
-	script_openWebRotorSettings.__doc__ = "Opens Web Rotor settings, to choose and reorder the categories shown"
-
+	@script(gesture="kb:NVDA+f7")
 	def script_elementsListOrRotor(self, gesture):
-		"""ดักปุ่มลัด NVDA+F7 ของ NVDA เอง
-		ถ้าผู้ใช้เปิดตัวเลือก "ใช้ NVDA+F7 เปิดเว็บโรเตอร์" ไว้ในหน้าตั้งค่า จะเปิดเว็บโรเตอร์แทน
-		ถ้าไม่ได้เปิดตัวเลือกนี้ไว้ จะเรียกกล่องโต้ตอบ Elements List มาตรฐานของ NVDA ตามปกติ
-		เพื่อไม่ให้พฤติกรรมเดิมของ NVDA เปลี่ยนไปโดยที่ผู้ใช้ไม่ได้ตั้งใจ
-		"""
-		if self._refocusOpenRotor():
-			return
-		treeInterceptor = self._getBrowseModeTreeInterceptor()
-
-		if categories.getOverrideElementsList() and treeInterceptor is not None:
-			log.info("WebRotor: NVDA+F7 ถูกเรียกและตั้งค่าให้เปิดเว็บโรเตอร์แทน Elements List")
-			self.script_openWebRotor(gesture)
-			return
-
-		# พฤติกรรมมาตรฐาน: เรียกใช้ Elements List เดิมของ NVDA โดยตรง
-		# (เป็นเมธอดเดียวกับที่ NVDA ผูกไว้กับ NVDA+F7 ในโหมดเรียกดูอยู่แล้ว)
-		if treeInterceptor is not None and hasattr(treeInterceptor, "script_elementsList"):
-			treeInterceptor.script_elementsList(gesture)
-		# ถ้าไม่ได้อยู่ในโหมดเรียกดูเลย (ไม่มี treeInterceptor) จะไม่ทำอะไร
-		# ซึ่งตรงกับพฤติกรรมเดิมของ NVDA+F7 นอกโหมดเรียกดูอยู่แล้ว (ไม่มีการผูกปุ่มนี้ไว้)
-
-	script_elementsListOrRotor.__doc__ = (
-		"Opens NVDA's standard Elements List, or Web Rotor, depending on the Web Rotor settings"
-	)
-
-	__gestures = {
-		"kb:control+windows+u": "openWebRotor",
-		"kb:control+windows+shift+u": "openWebRotorSettings",
-		"kb:NVDA+f7": "elementsListOrRotor",
-	}
+		# getScript() กรองไว้แล้ว: มาถึงตรงนี้ได้เฉพาะเมื่อผู้ใช้เลือกให้ NVDA+F7 เปิดเว็บโรเตอร์
+		# และอยู่ในโหมดเรียกดู (หรือโรเตอร์เปิดอยู่แล้ว)
+		log.debug("Web Rotor: NVDA+F7 เปิดเว็บโรเตอร์แทน Elements List ตามที่ผู้ใช้ตั้งค่า")
+		self.script_openWebRotor(gesture)

@@ -6,35 +6,22 @@
 import time
 
 import wx
+import core
 import ui
+import speech
 import tones
 import inputCore
 from logHandler import log
 
 from . import categories as cat
+from . import compat
 from . import strings
 
 MAX_LABEL_LENGTH = 100  # ตัดข้อความป้ายชื่อที่ยาวเกินไปในลิสต์
 MAX_ITEMS_PER_CATEGORY = 2000  # เพดานจำนวนรายการต่อหมวดหมู่ กันไม่ให้หน้าเว็บที่ใหญ่มากทำให้ค้าง
 TYPE_AHEAD_TIMEOUT = 1.0  # วินาที: พิมพ์ต่อกันภายในเวลานี้จะค้นหาเป็นคำ (เช่น "ติ" -> "ติดต่อเรา")
-MAPVK_VK_TO_CHAR = 2
-
-
-def _layoutCharForKey(vkCode):
-	"""คืนตัวอักษรของปุ่มที่กดตามแป้นพิมพ์ที่ใช้อยู่ขณะนี้ (เช่น ปุ่ม S บนแป้นไทย = "ห")
-	ใช้เป็นทางสำรองในกรณีที่ wx ไม่ได้ส่งค่า Unicode ของปุ่มมาให้ขณะกด Alt
-	คืน None ถ้าหาไม่ได้ (เช่น ไม่ได้รันบน Windows)
-	"""
-	try:
-		import ctypes
-		user32 = ctypes.windll.user32
-		layout = user32.GetKeyboardLayout(0)
-		value = user32.MapVirtualKeyExW(vkCode, MAPVK_VK_TO_CHAR, layout) & 0xFFFF
-		if value:
-			return chr(value)
-	except Exception:
-		pass
-	return None
+# หน่วงเวลาก่อนย้ายเคอร์เซอร์ (มิลลิวินาที) เท่ากับ Elements List ของ NVDA
+MOVE_DELAY_MS = 100
 
 
 class RotorDialog(wx.Dialog):
@@ -83,7 +70,7 @@ class RotorDialog(wx.Dialog):
 		self._buildUI()
 		self.Bind(wx.EVT_CLOSE, self._onClose)
 		self._blockOtherGestures()
-		log.info("WebRotor: เปิดหน้าต่างเว็บโรเตอร์ (หมวดหมู่ที่เปิดใช้งาน: %s)" % (
+		log.debug("Web Rotor: เปิดหน้าต่างเว็บโรเตอร์ (หมวดหมู่ที่เปิดใช้งาน: %s)" % (
 			", ".join(itemType for _label, itemType in self.categories)))
 		# เผื่อไว้กันกรณีเกิดข้อผิดพลาดไม่คาดคิดที่ทำให้ EVT_CLOSE ไม่ถูกเรียก (เช่น หน้าต่างถูกทำลาย
 		# ด้วยวิธีอื่นนอกเหนือจาก Close()) - ตั้งตัวจับเวลาเพื่อยกเลิกการบล็อกปุ่มลัดอัตโนมัติหลัง 5 นาที
@@ -170,7 +157,7 @@ class RotorDialog(wx.Dialog):
 		uni = evt.GetUnicodeKey()
 		if uni and uni != wx.WXK_NONE:
 			candidates.append(chr(uni))
-		layoutChar = _layoutCharForKey(evt.GetRawKeyCode())
+		layoutChar = compat.layoutCharForKey(evt.GetRawKeyCode())
 		if layoutChar:
 			candidates.append(layoutChar)
 		for ch in candidates:
@@ -192,7 +179,7 @@ class RotorDialog(wx.Dialog):
 			return
 		self._closeHandled = True
 
-		log.info("WebRotor: ปิดหน้าต่างเว็บโรเตอร์")
+		log.debug("Web Rotor: ปิดหน้าต่างเว็บโรเตอร์")
 		if getattr(self, "_watchdogTimer", None) is not None and self._watchdogTimer.IsRunning():
 			self._watchdogTimer.Stop()
 		self._unblockOtherGestures()
@@ -231,7 +218,7 @@ class RotorDialog(wx.Dialog):
 		try:
 			inputCore.decide_executeGesture.register(self._decideExecuteGesture)
 			self._gestureBlockActive = True
-			log.info("WebRotor: เริ่มบล็อกปุ่มลัดอื่นของ NVDA (decide_executeGesture registered)")
+			log.debug("Web Rotor: เริ่มบล็อกปุ่มลัดอื่นของ NVDA (decide_executeGesture registered)")
 		except Exception:
 			# NVDA บางเวอร์ชันอาจไม่มี extension point นี้ - ถ้าเกิดขึ้น จะไม่บล็อกปุ่มลัดอื่น
 			# แต่โรเตอร์ยังใช้งานได้ตามปกติ
@@ -242,7 +229,7 @@ class RotorDialog(wx.Dialog):
 		if self._gestureBlockActive:
 			try:
 				inputCore.decide_executeGesture.unregister(self._decideExecuteGesture)
-				log.info("WebRotor: ยกเลิกการบล็อกปุ่มลัดอื่นของ NVDA แล้ว (decide_executeGesture unregistered)")
+				log.debug("Web Rotor: ยกเลิกการบล็อกปุ่มลัดอื่นของ NVDA แล้ว (decide_executeGesture unregistered)")
 			except Exception:
 				log.debugWarning("Web Rotor: ยกเลิกการบล็อกปุ่มลัดไม่สำเร็จ", exc_info=True)
 			self._gestureBlockActive = False
@@ -277,11 +264,11 @@ class RotorDialog(wx.Dialog):
 		return True
 
 	def _isForeground(self):
-		try:
-			import ctypes
-			return ctypes.windll.user32.GetForegroundWindow() == self._hwnd
-		except Exception:
+		foreground = compat.getForegroundWindow()
+		if foreground is None:
+			# ตรวจไม่ได้ ถือว่ายังอยู่หน้าต่างโรเตอร์ (บล็อกตามที่ผู้ใช้เลือก)
 			return True
+		return foreground == self._hwnd
 
 	def _onListKeyDown(self, evt):
 		code = evt.GetKeyCode()
@@ -350,7 +337,7 @@ class RotorDialog(wx.Dialog):
 		if 0 <= index < len(self.categories):
 			self.categoryIndex = index
 			self._ensurePageLoaded(index)
-			log.info("WebRotor: เลือกแท็บหมวดหมู่ '%s'" % self.categories[index][1])
+			log.debug("Web Rotor: เลือกแท็บหมวดหมู่ '%s'" % self.categories[index][1])
 		evt.Skip()
 
 	def _switchCategory(self, step):
@@ -376,7 +363,7 @@ class RotorDialog(wx.Dialog):
 		if self.notebook.GetSelection() != index:
 			# ChangeSelection ไม่ยิง EVT_NOTEBOOK_PAGE_CHANGED จึงไม่เกิดการทำงานซ้ำ
 			self.notebook.ChangeSelection(index)
-		log.info("WebRotor: สลับไปหมวดหมู่ '%s'" % self.categories[index][1])
+		log.debug("Web Rotor: สลับไปหมวดหมู่ '%s'" % self.categories[index][1])
 		listBox.SetFocus()
 
 	def _focusCurrentList(self):
@@ -387,7 +374,7 @@ class RotorDialog(wx.Dialog):
 	def _ensureItemsLoaded(self, itemType):
 		items = self._itemsCache.get(itemType)
 		if items is None:
-			log.info("WebRotor: เริ่มดึงรายการประเภท '%s'" % itemType)
+			log.debug("Web Rotor: เริ่มดึงรายการประเภท '%s'" % itemType)
 			items = []
 			truncated = False
 			try:
@@ -397,8 +384,8 @@ class RotorDialog(wx.Dialog):
 						# กันไว้ไม่ให้หน้าเว็บที่มีองค์ประกอบจำนวนมหาศาลทำให้การวนลูปนี้ค้างนาน
 						# เกินไปบน main thread ของ NVDA
 						truncated = True
-						log.info(
-							"WebRotor: ประเภท '%s' มีรายการเกิน %d รายการ ตัดไว้ที่ %d รายการแรก"
+						log.debug(
+							"Web Rotor: ประเภท '%s' มีรายการเกิน %d รายการ ตัดไว้ที่ %d รายการแรก"
 							% (itemType, MAX_ITEMS_PER_CATEGORY, MAX_ITEMS_PER_CATEGORY)
 						)
 						break
@@ -408,7 +395,7 @@ class RotorDialog(wx.Dialog):
 			except Exception:
 				log.debugWarning("Web Rotor: ไม่สามารถดึงรายการประเภท %s ได้" % itemType, exc_info=True)
 				items = []
-			log.info("WebRotor: ดึงรายการประเภท '%s' เสร็จแล้ว จำนวน %d รายการ (truncated=%s)" % (
+			log.debug("Web Rotor: ดึงรายการประเภท '%s' เสร็จแล้ว จำนวน %d รายการ (truncated=%s)" % (
 				itemType, len(items), truncated))
 			self._itemsCache[itemType] = items
 		return items
@@ -454,16 +441,26 @@ class RotorDialog(wx.Dialog):
 		if sel == wx.NOT_FOUND or sel >= len(page["items"]):
 			return
 		item = page["items"][sel]
-		log.info("WebRotor: เลือกรายการลำดับที่ %d ในหมวดปัจจุบัน กำลังปิดหน้าต่างและย้ายตำแหน่ง" % sel)
+		treeInterceptor = self.treeInterceptor
+		log.debug("Web Rotor: เลือกรายการลำดับที่ %d ในหมวดปัจจุบัน กำลังปิดหน้าต่างและย้ายตำแหน่ง" % sel)
 		self.Close()
-		# หน่วงเวลาเล็กน้อยเพื่อให้กล่องโต้ตอบปิดและคืนโฟกัสให้เอกสารก่อน
-		# แล้วจึงค่อยย้ายเคอร์เซอร์ไปยังตำแหน่งที่เลือก
-		wx.CallLater(120, self._safeMoveTo, item)
+		# ทำแบบเดียวกับ Elements List ของ NVDA (browseMode.ElementsListDialog.onAction):
+		# ใช้ core.callLater ไม่ใช่ wx.CallLater เพื่อให้ทำงานใน core pump ของ NVDA
+		# (ถ้าใช้ wx.CallLater แล้วมีการเรียก wx.Yield ทางอ้อม อาจทำให้ core pump ทำงานซ้อนกัน)
+		core.callLater(MOVE_DELAY_MS, _moveToItem, treeInterceptor, item)
 
-	def _safeMoveTo(self, item):
-		try:
-			item.moveTo()
-			log.info("WebRotor: ย้ายตำแหน่งสำเร็จ")
-		except Exception:
-			log.debugWarning("Web Rotor: ย้ายตำแหน่งไม่สำเร็จ", exc_info=True)
+
+def _moveToItem(treeInterceptor, item):
+	"""ย้ายเคอร์เซอร์ไปยังรายการที่เลือก แล้วให้ NVDA อ่านรายการนั้น (ลำดับเดียวกับ Elements List ของ NVDA)"""
+	try:
+		if not getattr(treeInterceptor, "isAlive", True):
+			# ผู้ใช้เปลี่ยนหน้าเว็บหรือปิดแท็บไประหว่างที่โรเตอร์เปิดอยู่
 			ui.message(strings.tr("moveToFailed"))
+			return
+		speech.cancelSpeech()
+		# NVDA #8831: อ่านก่อนย้าย เพราะการย้ายอาจเปลี่ยนโฟกัสและทำให้ข้อมูลตำแหน่งในเอกสารเปลี่ยนไป
+		item.report()
+		item.moveTo()
+	except Exception:
+		log.debugWarning("Web Rotor: ย้ายตำแหน่งไม่สำเร็จ", exc_info=True)
+		ui.message(strings.tr("moveToFailed"))

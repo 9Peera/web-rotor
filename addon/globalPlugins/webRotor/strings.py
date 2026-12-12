@@ -125,9 +125,8 @@ CATEGORY_SHORTCUTS = {
 # ข้อความ UI ทั้งหมดของส่วนเสริม แยกตามภาษา
 UI_STRINGS = {
 	"en": {
-		# --- Preferences menu ---
-		"prefsMenuItem": "Web Rotor settings...",
-		"prefsMenuItemHelp": "Choose and reorder the categories shown in Web Rotor",
+		# --- NVDA settings category ---
+		"settingsPanelTitle": "Web Rotor",
 
 		# --- GlobalPlugin messages ---
 		"notBrowseMode": "Web Rotor is only available in documents that support browse mode.",
@@ -151,12 +150,11 @@ UI_STRINGS = {
 		"moveToFailed": "Could not go to this position. The page may have changed.",
 
 		# --- Settings dialog ---
-		"settingsTitle": "Web Rotor settings",
 		"settingsInstructions": (
 			"Check the categories you want to appear in Web Rotor (Control+Windows+U).\n"
 			"Use the \u201cMove up / Move down\u201d buttons to set the order used when rotating with Left/Right arrow."
 		),
-		"categoriesListLabel": "Categories (&C):",
+		"categoriesListLabel": "Ca&tegories shown in Web Rotor:",
 		"moveUpBtn": "Move &up",
 		"moveDownBtn": "Move &down",
 		"restoreDefaultsBtn": "&Restore defaults",
@@ -175,7 +173,7 @@ UI_STRINGS = {
 		# --- Shortcut conflicts with other add-ons ---
 		"conflictStartup": (
 			"Web Rotor: {keys} is also used by {addons}, so Web Rotor may not open. "
-			"To fix this, open Web Rotor settings with Control+Windows+Shift+U or from the NVDA Preferences menu."
+			"To fix this, press Control+Windows+Shift+U, or open NVDA menu > Preferences > Settings > Web Rotor."
 		),
 		"conflictsLabel": "Shortcut conflicts with other add-ons (&S):",
 		"conflictLine": "{shortcut} is also used by {addon}: {command}",
@@ -191,8 +189,7 @@ UI_STRINGS = {
 		),
 	},
 	"th": {
-		"prefsMenuItem": "ตั้งค่าเว็บโรเตอร์... (Web Rotor)",
-		"prefsMenuItemHelp": "เลือกและจัดลำดับหมวดหมู่ที่จะแสดงในเว็บโรเตอร์",
+		"settingsPanelTitle": "เว็บโรเตอร์ (Web Rotor)",
 
 		"notBrowseMode": "เว็บโรเตอร์ใช้ได้เฉพาะในเอกสารที่รองรับโหมดเรียกดู (Browse Mode) เท่านั้น",
 		"inFocusMode": "กรุณาออกจากโหมดโฟกัส (กด NVDA+Space หรือ Escape) แล้วลองใหม่อีกครั้ง",
@@ -213,7 +210,6 @@ UI_STRINGS = {
 		"categoryLabelEmpty": "{category} — ไม่พบรายการในหน้านี้",
 		"moveToFailed": "ไม่สามารถไปยังตำแหน่งนี้ได้ อาจเป็นเพราะหน้าเว็บมีการเปลี่ยนแปลง",
 
-		"settingsTitle": "ตั้งค่าเว็บโรเตอร์",
 		"settingsInstructions": (
 			"ติ๊กเลือกหมวดหมู่ที่ต้องการให้ปรากฏในเว็บโรเตอร์ (Control+Windows+U)\n"
 			"ใช้ปุ่ม \u201cเลื่อนขึ้น/เลื่อนลง\u201d เพื่อกำหนดลำดับการหมุนด้วยลูกศรซ้าย/ขวา"
@@ -236,7 +232,7 @@ UI_STRINGS = {
 
 		"conflictStartup": (
 			"เว็บโรเตอร์: ปุ่ม {keys} ถูกใช้โดย {addons} ด้วย จึงอาจเปิดเว็บโรเตอร์ไม่ขึ้น "
-			"แก้ได้ในหน้าตั้งค่าเว็บโรเตอร์ กด Control+Windows+Shift+U หรือเปิดจากเมนูตั้งค่าของ NVDA"
+			"แก้ได้ในหน้าตั้งค่าเว็บโรเตอร์ กด Control+Windows+Shift+U หรือเมนู NVDA > ตั้งค่า > การตั้งค่า > เว็บโรเตอร์"
 		),
 		"conflictsLabel": "ปุ่มลัดที่ชนกับส่วนเสริมอื่น (&ช):",
 		"conflictLine": "ปุ่ม {shortcut} ถูกใช้โดย {addon}: {command}",
