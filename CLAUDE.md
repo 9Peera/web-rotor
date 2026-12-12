@@ -10,9 +10,10 @@
 addon/                       # ทุกอย่างในนี้จะถูกบีบอัดเป็น .nvda-addon
   manifest.ini               # name, version, minimumNVDAVersion (2023.2), lastTestedNVDAVersion
   globalPlugins/webRotor/
-    __init__.py              # GlobalPlugin: ปุ่มลัด, เมนู Preferences, เปิดหน้าต่าง
+    __init__.py              # GlobalPlugin: @script ปุ่มลัด, getScript กรอง NVDA+F7, ลงทะเบียนหมวดตั้งค่า
     rotorDialog.py           # หน้าต่างโรเตอร์ (แท็บต่อหมวด, รายการ, พิมพ์กระโดด, Alt+ตัวอักษรไทย/อังกฤษ)
-    settingsDialog.py        # หน้าตั้งค่า (ภาษา, เลือก/จัดลำดับหมวด, ตัวเลือกต่างๆ, แก้ปุ่มลัดที่ชนกัน)
+    settingsPanel.py         # หมวด Web Rotor ในการตั้งค่าของ NVDA (SettingsPanel): ภาษา, หมวด, ตัวเลือก, ปุ่มลัดที่ชนกัน
+    compat.py                # ทุกจุดที่ต่างกันระหว่างรุ่น NVDA: Windows API (64 บิต), MessageDialog, CheckListBox
     conflicts.py             # ตรวจส่วนเสริมอื่นที่ใช้ปุ่มลัดเดียวกัน และถอดปุ่มออกเมื่อผู้ใช้ยืนยัน (ผ่าน userGestureMap)
     categories.py            # MASTER_ORDER 23 หมวด, DEFAULT_ENABLED, config section "webRotor"
     strings.py               # ข้อความ 2 ภาษา (en/th) ผ่าน tr(key); ค่าเริ่มต้นภาษาอังกฤษ
@@ -26,9 +27,9 @@ build.py                     # python build.py → dist/webRotor-<version>.nvda-
 ## ปุ่มลัด
 
 - `Control+Windows+U` เปิดเว็บโรเตอร์
-- `Control+Windows+Shift+U` เปิดหน้าตั้งค่า (มีในเมนู Preferences ด้วย)
+- `Control+Windows+Shift+U` เปิดหมวด Web Rotor ในการตั้งค่าของ NVDA (`gui.mainFrame.popupSettingsDialog`)
 - `NVDA+F7` เปิดเว็บโรเตอร์แทน Elements List เฉพาะเมื่อเปิดตัวเลือก `overrideElementsList`
-  ถ้าไม่เปิด ต้องเรียก Elements List เดิมของ NVDA ตามปกติ
+  และอยู่ในโหมดเรียกดู กรณีอื่น `getScript()` ต้องคืน None ให้ NVDA หาคำสั่งต่อเอง (โหมดโฟกัส, Excel ฯลฯ)
 
 ## กฎสำคัญ (ห้ามละเมิด)
 
@@ -47,12 +48,17 @@ build.py                     # python build.py → dist/webRotor-<version>.nvda-
    เพราะ NVDA อ่านสถานะเลือก/ไม่เลือกของ `wx.CheckListBox` ไม่ได้
 9. ห้ามแก้ปุ่มลัดของส่วนเสริมอื่นเองอัตโนมัติ ตรวจแล้วแจ้งได้ แต่จะถอดปุ่มต้องให้ผู้ใช้กดยืนยันในหน้าตั้งค่าเท่านั้น
    (เคยเกิดกับ freeAudio 2026.25 ที่ใช้ Control+Windows+U ทำให้เว็บโรเตอร์เปิดไม่ขึ้น แก้ใน 1.8.2)
+10. ห้ามเรียก `ctypes.windll` ตรงๆ (NVDA 2026.1 ขึ้นไปเป็น 64 บิต ค่า HWND/HKL จะถูกตัด) และห้ามใช้ `gui.messageBox`
+    (เลิกใช้แล้ว) ให้เรียกผ่าน `compat.py` เสมอ API ที่ต่างกันระหว่างรุ่น NVDA ให้เพิ่มใน `compat.py` ที่เดียว
+11. ย้ายเคอร์เซอร์หลังปิดหน้าต่างด้วย `core.callLater` (ไม่ใช่ `wx.CallLater`) แบบเดียวกับ Elements List ของ NVDA
+12. log งานปกติใช้ `log.debug` ใช้ `log.info`/`warning`/`error` เฉพาะเรื่องที่ผู้ใช้หรือผู้พัฒนาต้องเห็นใน log ปกติ
 
 ## การออกเวอร์ชัน
 
 1. แก้ `version` และ `changelog` ใน `addon/manifest.ini` และ `changelog` ใน `addon/locale/th/manifest.ini`
    รวมถึงบรรทัดเวอร์ชันใน `addon/doc/th/readme.md` และ `addon/doc/en/readme.md`
-2. อัปเดต `lastTestedNVDAVersion` ถ้าทดสอบกับ NVDA รุ่นใหม่
+2. อัปเดต `lastTestedNVDAVersion` ถ้าทดสอบกับ NVDA รุ่นใหม่ รุ่นที่เปลี่ยน API (ดู `BACK_COMPAT_TO` ใน
+   `source/addonAPIVersion.py` ของ NVDA) ต้องทดสอบและอัปเดตก่อน ไม่เช่นนั้นส่วนเสริมจะถูกปิดอัตโนมัติในรุ่นนั้น
 3. `python build.py` แล้วทดสอบติดตั้งบน Windows จริงก่อนแจก
 4. merge เข้า `main` แล้ว workflow จะสร้าง tag `vX.Y.Z` และ Release ให้เอง ถ้าเวอร์ชันนั้นยังไม่มี Release
    (session ของ Claude สร้าง tag/Release ตรงๆ ไม่ได้ จึงใช้วิธีนี้)

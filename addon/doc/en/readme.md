@@ -6,7 +6,7 @@ you can type a letter to jump to an item, and category shortcuts work with both 
 keyboard layouts. The interface is available in English and Thai.
 
 Author: Peera Pilarit (peera@cfbt.or.th)
-Version: 1.8.2
+Version: 1.9.0
 
 ## Opening the rotor
 
@@ -70,14 +70,18 @@ tables, lists). You can enable the others in the settings.
 
 ## Settings
 
-Open the settings with **Control+Windows+Shift+U**, or from the NVDA menu (NVDA+N) > Preferences >
-**Web Rotor settings...**
+Open the settings with **Control+Windows+Shift+U**, or from the NVDA menu (NVDA+N) > Preferences > Settings,
+then choose the **Web Rotor** category. Since 1.9.0 the Web Rotor settings are a category in NVDA's own settings
+dialog, like other standard add-ons, so NVDA's OK, Cancel and Apply buttons work as usual.
 
 - **Language**: show Web Rotor in **English** (default) or **Thai**. This is separate from NVDA's own language.
 - **Categories**: check or uncheck each category, and use **Move up** / **Move down** to set the order
   used by Left/Right arrow in the rotor.
 - **Restore defaults**: go back to the 7 standard categories.
-- **Use NVDA+F7 to open Web Rotor instead of NVDA's standard Elements List** (off by default).
+- **Use NVDA+F7 to open Web Rotor instead of NVDA's standard Elements List** (off by default). This only applies
+  to web pages in browse mode. In focus mode, and in programs where NVDA+F7 has its own meaning such as
+  Microsoft Excel, NVDA+F7 keeps working as NVDA normally does. (Up to 1.8.2 Web Rotor always took NVDA+F7,
+  so NVDA+F7 did nothing in Excel.)
 - **Block other NVDA commands while Web Rotor is open** (off by default). NVDA commands that use the NVDA,
   Control or Windows key (such as NVDA+F7 or NVDA+T) are disabled while the rotor is open. Keys used inside
   Web Rotor (arrows, letters, Alt+letter, Tab, Enter, Escape) keep working, and nothing is blocked if you switch
@@ -101,6 +105,14 @@ Since 1.8.2 Web Rotor checks for this:
 - Web Rotor never changes another add-on's keys unless you press this button.
 
 ## Technical notes
+
+When you choose an item, Web Rotor moves to it the same way as NVDA's Elements List: it stops any pending speech,
+reports the item, then moves the cursor to it.
+
+Compatibility: Web Rotor supports NVDA 2023.2 and later and is tested with NVDA 2027.1, which is an add-on API
+breaking release (add-ons not tested with 2027.1 are disabled automatically). It calls Windows through NVDA's
+`winBindings`, which use the correct types for 64-bit NVDA (2026.1 and later), and uses NVDA's
+`gui.message.MessageDialog` instead of the deprecated `gui.messageBox`, with fallbacks for older NVDA versions.
 
 Web Rotor uses NVDA's internal `treeInterceptor._iterNodesByType()`, the same mechanism as the standard
 Elements List (NVDA+F7), so it works in every browser where NVDA supports browse mode.
